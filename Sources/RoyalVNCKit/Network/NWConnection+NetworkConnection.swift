@@ -13,6 +13,13 @@ extension NWConnection: NetworkConnection {
         let tcpOptions = NWProtocolTCP.Options()
         tcpOptions.connectionTimeout = settings.connectionTimeout
 
+        // Without keepalive, a peer that vanishes without closing the connection
+        // (power loss, Wi-Fi off, sleep) is never noticed while waiting for data.
+        tcpOptions.enableKeepalive = true
+        tcpOptions.keepaliveIdle = 5
+        tcpOptions.keepaliveInterval = 5
+        tcpOptions.keepaliveCount = 3
+
         let connectionParameters = NWParameters(tls: nil,
                                                 tcp: tcpOptions)
 
