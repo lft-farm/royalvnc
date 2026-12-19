@@ -50,7 +50,8 @@ let package = Package(
     dependencies: [
         // TODO: Switch back to main repo once our FoundationEssentials changes are merged upstream
 //        .package(url: "https://github.com/krzyzanowskim/CryptoSwift.git", from: "1.9.0")
-        .package(url: "https://github.com/royalapplications/CryptoSwift.git", branch: "foundationessentials"),
+        // Pinned to the last commit of the `foundationessentials` branch, so that the code cannot change underneath us
+        .package(url: "https://github.com/royalapplications/CryptoSwift.git", revision: "a59b4d91ebb22011656c830f874fe7152e183a57"),
         
         .package(url: "https://github.com/troughton/Cstb", from: "1.0.6")
     ],
@@ -90,6 +91,11 @@ let package = Package(
 
         .executableTarget(
             name: "RoyalVNCKitCDemo",
+            dependencies: [ "RoyalVNCKit" ]
+        ),
+
+        .testTarget(
+            name: "RoyalVNCKitTests",
             dependencies: [ "RoyalVNCKit" ]
         )
     ]
