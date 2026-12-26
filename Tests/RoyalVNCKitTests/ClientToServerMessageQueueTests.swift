@@ -5,18 +5,7 @@ final class ClientToServerMessageQueueTests: XCTestCase {
     /// Input is enqueued by the caller's thread while the send loop dequeues on another one.
     func testKeepsEveryMessageInOrderAcrossThreads() {
         let count = 20_000
-        let connection = VNCConnection(settings: .init(
-            isDebugLoggingEnabled: false,
-            hostname: "127.0.0.1",
-            port: 5900,
-            isShared: true,
-            isScalingEnabled: false,
-            useDisplayLink: false,
-            inputMode: .forwardKeyboardShortcutsIfNotInUseLocally,
-            isClipboardRedirectionEnabled: false,
-            colorDepth: .depth24Bit,
-            frameEncodings: .default
-        ))
+        let connection = makeConnection()
 
         let producer = Thread {
             for index in 0..<count {
@@ -33,5 +22,41 @@ final class ClientToServerMessageQueueTests: XCTestCase {
         }
 
         XCTAssertEqual(received, (0..<count).map { UInt16($0) })
+    }
+
+    /// Even a client that does not send any input has to be able to ask for the screen.
+    func testRequestsRegionInOrderWithInput() throws {
+        for inputMode in [VNCConnection.Settings.InputMode.none, .forwardKeyboardShortcutsIfNotInUseLocally] {
+            let connection = makeConnection(inputMode: inputMode)
+
+            connection.keyDown(.init(0x71))
+            connection.requestFramebufferUpdate(x: 1, y: 2, width: 3, height: 0x0405)
+
+            if inputMode != .none {
+                XCTAssertTrue(connection.clientToServerMessageQueue.dequeue() is VNCProtocol.KeyEvent)
+            }
+            let request = try XCTUnwrap(
+                connection.clientToServerMessageQueue.dequeue() as? VNCProtocol.FramebufferUpdateRequest
+            )
+            XCTAssertEqual([UInt8](request.data), [3, 0, 0, 1, 0, 2, 0, 3, 4, 5])
+            XCTAssertNil(connection.clientToServerMessageQueue.dequeue())
+        }
+    }
+
+    private func makeConnection(
+        inputMode: VNCConnection.Settings.InputMode = .forwardKeyboardShortcutsIfNotInUseLocally
+    ) -> VNCConnection {
+        VNCConnection(settings: .init(
+            isDebugLoggingEnabled: false,
+            hostname: "127.0.0.1",
+            port: 5900,
+            isShared: true,
+            isScalingEnabled: false,
+            useDisplayLink: false,
+            inputMode: inputMode,
+            isClipboardRedirectionEnabled: false,
+            colorDepth: .depth24Bit,
+            frameEncodings: .default
+        ))
     }
 }

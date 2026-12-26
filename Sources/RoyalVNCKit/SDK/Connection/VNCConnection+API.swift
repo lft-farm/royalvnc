@@ -42,6 +42,27 @@ public extension VNCConnection {
 	}
 }
 
+// MARK: - Framebuffer Updates
+public extension VNCConnection {
+	/// Asks the server to send a region of the framebuffer, even if nothing has changed there.
+	///
+	/// The connection already asks for changes on its own. Use this if the server may be holding back an update,
+	/// or to find out that it has processed everything sent before: messages are processed in order.
+#if canImport(ObjectiveC)
+	@objc
+#endif
+	func requestFramebufferUpdate(x: UInt16, y: UInt16,
+								  width: UInt16, height: UInt16) {
+		let request = VNCProtocol.FramebufferUpdateRequest(incremental: false,
+														   xPosition: x,
+														   yPosition: y,
+														   width: width,
+														   height: height)
+
+		enqueueClientToServerMessage(request)
+	}
+}
+
 // MARK: - Mouse Input
 public extension VNCConnection {
 #if canImport(ObjectiveC)
