@@ -32,6 +32,19 @@ extension VNCConnection: VNCFramebufferDelegate {
 }
 
 extension VNCConnection {
+	func updateDisplays(_ displays: [VNCScreen],
+						shownDisplayID: UInt32) {
+		if state.shownDisplayID != shownDisplayID {
+			state.shownDisplayID = shownDisplayID
+
+			// If the other display has the same size, the framebuffer is kept, but all of its contents are outdated
+			state.incrementalUpdatesEnabled = false
+		}
+
+		notifyDelegateAboutDisplays(displays,
+									shownDisplayID: shownDisplayID)
+	}
+
 	func recreateFramebuffer(size: VNCSize,
 							 screens: [VNCScreen],
 							 pixelFormat: VNCProtocol.PixelFormat) {

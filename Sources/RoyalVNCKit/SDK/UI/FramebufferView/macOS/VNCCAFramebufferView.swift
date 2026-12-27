@@ -920,5 +920,22 @@ extension VNCCAFramebufferView: VNCConnectionDelegate {
             didResizeFramebuffer: framebuffer
         )
     }
+
+    // Passthrough
+    public func connection(
+        _ connection: VNCConnection,
+        didUpdateDisplays displays: [VNCScreen],
+        shownDisplayID: UInt32
+    ) {
+        guard let delegate else {
+            return
+        }
+
+        delegate.connection(
+            connection,
+            didUpdateDisplays: displays,
+            shownDisplayID: shownDisplayID
+        )
+    }
 }
 #endif

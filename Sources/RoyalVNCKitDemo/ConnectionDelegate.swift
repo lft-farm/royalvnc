@@ -106,4 +106,10 @@ final class ConnectionDelegate: VNCConnectionDelegate {
                     didUpdateCursor cursor: VNCCursor) {
         connection.logger.logDebug("connection didUpdateCursor")
     }
+
+    func connection(_ connection: VNCConnection,
+                    didUpdateDisplays displays: [VNCScreen],
+                    shownDisplayID: UInt32) {
+        connection.logger.logDebug("connection didUpdateDisplays")
+    }
 }

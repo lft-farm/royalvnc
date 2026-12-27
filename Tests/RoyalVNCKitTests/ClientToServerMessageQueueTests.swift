@@ -43,6 +43,34 @@ final class ClientToServerMessageQueueTests: XCTestCase {
         }
     }
 
+    /// Choosing a display only changes what is shown, so a client that does not send any input can do it, too.
+    func testChoosesDisplayInOrder() throws {
+        for inputMode in [VNCConnection.Settings.InputMode.none, .forwardKeyboardShortcutsIfNotInUseLocally] {
+            let connection = makeConnection(inputMode: inputMode)
+            connection.state.serverProtocolVersion = .init(majorVersion: 3, minorVersion: 889)
+
+            connection.showDisplay(id: 0x01020304)
+            connection.showAllDisplays()
+
+            let one = try XCTUnwrap(connection.clientToServerMessageQueue.dequeue() as? VNCProtocol.SetDisplay)
+            XCTAssertEqual([UInt8](one.data), [0x0d, 0, 0, 0, 1, 2, 3, 4])
+            let all = try XCTUnwrap(connection.clientToServerMessageQueue.dequeue() as? VNCProtocol.SetDisplay)
+            XCTAssertEqual([UInt8](all.data), [0x0d, 1, 0, 0, 0, 0, 0, 0])
+            XCTAssertNil(connection.clientToServerMessageQueue.dequeue())
+        }
+    }
+
+    /// Other servers cannot tell where a message that they do not know ends.
+    func testChoosesDisplayOnlyOfMac() {
+        let connection = makeConnection()
+        connection.state.serverProtocolVersion = .init(majorVersion: 3, minorVersion: 8)
+
+        connection.showDisplay(id: 1)
+        connection.showAllDisplays()
+
+        XCTAssertNil(connection.clientToServerMessageQueue.dequeue())
+    }
+
     private func makeConnection(
         inputMode: VNCConnection.Settings.InputMode = .forwardKeyboardShortcutsIfNotInUseLocally
     ) -> VNCConnection {

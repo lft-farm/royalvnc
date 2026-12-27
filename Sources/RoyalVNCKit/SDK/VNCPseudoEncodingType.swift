@@ -40,6 +40,10 @@ public enum VNCPseudoEncodingType: VNCEncodingType {
 	case jpegQualityLevel9 = -23
 
 	case extendedClipboard = 0xc0a1e5ce
+
+	// Apple's extensions that tell the displays of a Mac
+	case appleDisplayInfo = 1101
+	case appleDisplayInfo2 = 1105
 }
 
 extension VNCPseudoEncodingType: CustomStringConvertible {
@@ -99,6 +103,10 @@ extension VNCPseudoEncodingType: CustomStringConvertible {
 				"JPEG Quality Level 9"
 			case .extendedClipboard:
 				"Extended Clipboard"
+			case .appleDisplayInfo:
+				"Apple Display Info"
+			case .appleDisplayInfo2:
+				"Apple Display Info 2"
 		}
 	}
 }

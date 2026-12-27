@@ -14,10 +14,13 @@ extension VNCProtocol {
 }
 
 extension VNCProtocol.FramebufferUpdate {
+	/// - Parameter currentFramebuffer: Returns another framebuffer after the server has changed the size.
 	static func receive(connection: NetworkConnectionReading,
-						framebuffer: VNCFramebuffer,
+						currentFramebuffer: () -> VNCFramebuffer,
 						encodings: Encodings,
 						logger: VNCLogger) async throws -> Self {
+		var framebuffer = currentFramebuffer()
+
 		try await connection.readPadding()
 		let numberOfRectangles = try await connection.readUInt16()
 
@@ -73,6 +76,16 @@ extension VNCProtocol.FramebufferUpdate {
 															   logger: logger)
 
 					logger.logDebug("Finished decoding pseudo rectangle \(idx + 1)/\(numberOfRectangles)")
+
+					let newFramebuffer = currentFramebuffer()
+
+					if newFramebuffer !== framebuffer {
+						// The rectangles that follow have the new size
+						framebuffer.endBatchUpdates()
+						newFramebuffer.beginBatchUpdates()
+
+						framebuffer = newFramebuffer
+					}
 				} else {
 					throw VNCError.protocol(.notImplemented(feature: "Pseudo Encoding: \(pseudoEncoding.encodingType)"))
 				}

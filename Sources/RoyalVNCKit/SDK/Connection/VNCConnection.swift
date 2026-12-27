@@ -115,6 +115,10 @@ public final class VNCConnection: NSObjectOrAnyObject {
 			VNCPseudoEncodingType.desktopSize.rawValue: VNCProtocol.DesktopSizeEncoding(),
 			VNCPseudoEncodingType.desktopName.rawValue: VNCProtocol.DesktopNameEncoding(),
 			VNCPseudoEncodingType.cursor.rawValue: VNCProtocol.CursorEncoding(),
+			VNCPseudoEncodingType.appleDisplayInfo.rawValue: VNCProtocol.AppleDisplayInfoEncoding(),
+			VNCPseudoEncodingType.appleDisplayInfo2.rawValue: VNCProtocol.AppleDisplayInfo2Encoding { [weak self] in
+				self?.updateDisplays($0, shownDisplayID: $1)
+			},
 			compressionLevelEncodingType: compressionLevelEncoding,
 			jpegQualityLevelEncodingType: jpegQualityLevelEncoding
 		]
@@ -179,6 +183,13 @@ public final class VNCConnection: NSObjectOrAnyObject {
 		if usesTightEncoding {
             // TODO: Make configurable
 			encs.append(VNCPseudoEncodingType.jpegQualityLevel6.rawValue)
+		}
+
+		if state.isAppleRemoteDesktop {
+			encs.append(contentsOf: [
+				VNCPseudoEncodingType.appleDisplayInfo.rawValue,
+				VNCPseudoEncodingType.appleDisplayInfo2.rawValue
+			])
 		}
 
 		let uniqueEncs = encs.uniqued()

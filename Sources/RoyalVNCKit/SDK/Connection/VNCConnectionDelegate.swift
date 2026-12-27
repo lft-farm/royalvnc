@@ -46,4 +46,15 @@ public protocol VNCConnectionDelegate: AnyObject {
 #endif
 	func connection(_ connection: VNCConnection,
 					didUpdateCursor cursor: VNCCursor)
+
+	/// Called with the displays of a Mac, at first and whenever they change. Other servers do not tell their displays.
+	///
+	/// The frames tell how the displays are arranged on the Mac, not where they are in the framebuffer.
+	/// - Parameter shownDisplayID: The display that all updates of the framebuffer show from now on. `UInt32.max` if all of the displays are combined.
+#if canImport(ObjectiveC)
+    @objc
+#endif
+	func connection(_ connection: VNCConnection,
+					didUpdateDisplays displays: [VNCScreen],
+					shownDisplayID: UInt32)
 }

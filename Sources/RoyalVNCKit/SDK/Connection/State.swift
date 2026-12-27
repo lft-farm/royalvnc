@@ -23,6 +23,9 @@ extension VNCConnection {
 
 		var incrementalUpdatesEnabled = false
 
+		/// The display of a Mac that is shown. All bits are set while all of them are.
+		var shownDisplayID = UInt32.max
+
 		var areContinuousUpdatesSupported = false
 		var areContinuousUpdatesEnabled = false
 	}

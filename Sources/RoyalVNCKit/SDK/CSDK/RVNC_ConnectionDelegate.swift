@@ -145,4 +145,10 @@ extension VNCConnectionDelegate_C: VNCConnectionDelegate {
             cursor.unretainedPointer()
         )
     }
+
+    func connection(_ connection: VNCConnection,
+                    didUpdateDisplays displays: [VNCScreen],
+                    shownDisplayID: UInt32) {
+        // Not available in the C SDK
+    }
 }

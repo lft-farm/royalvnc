@@ -63,6 +63,33 @@ public extension VNCConnection {
 	}
 }
 
+// MARK: - Displays (Apple Remote Desktop)
+public extension VNCConnection {
+	/// Asks a Mac to send only one of its displays. The framebuffer is resized to that display.
+	///
+	/// A Mac that does not have a display with this ID keeps sending what it sent before. Nothing is sent to other servers.
+#if canImport(ObjectiveC)
+	@objc
+#endif
+	func showDisplay(id: UInt32) {
+		enqueueSetDisplay(displayID: id)
+	}
+
+	/// Asks a Mac to send all of its displays, combined into one framebuffer. This is what it does at first.
+#if canImport(ObjectiveC)
+	@objc
+#endif
+	func showAllDisplays() {
+		enqueueSetDisplay(displayID: nil)
+	}
+
+	private func enqueueSetDisplay(displayID: UInt32?) {
+		guard state.isAppleRemoteDesktop else { return }
+
+		enqueueClientToServerMessage(VNCProtocol.SetDisplay(displayID: displayID))
+	}
+}
+
 // MARK: - Mouse Input
 public extension VNCConnection {
 #if canImport(ObjectiveC)

@@ -34,6 +34,13 @@ extension VNCConnection {
 							 didUpdateCursor: cursor)
 	}
 
+	func notifyDelegateAboutDisplays(_ displays: [VNCScreen],
+									 shownDisplayID: UInt32) {
+		delegate?.connection(self,
+							 didUpdateDisplays: displays,
+							 shownDisplayID: shownDisplayID)
+	}
+
 	func askDelegateForPasswordCredential(authenticationType: VNCAuthenticationType) async throws -> VNCPasswordCredential {
 		guard let passwordCredential = try await askDelegateForCredential(authenticationType: authenticationType) as? VNCPasswordCredential else {
 			throw VNCError.authentication(.noAuthenticationDataProvided)
