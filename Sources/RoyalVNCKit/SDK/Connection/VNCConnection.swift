@@ -45,8 +45,15 @@ public final class VNCConnection: NSObjectOrAnyObject {
     public let framebufferAllocator: VNCFramebufferAllocator?
 
 	// MARK: - Private Properties
+#if canImport(Network)
+	// NWConnection updates its state on this queue. A concurrent one can run "preparing" after "ready",
+	// and the send and receive loops then end right away, since the connection does not count as ready.
+	private let queue = DispatchQueue(label: "com.royalapps.royalvnc.connectionqueue")
+#else
+	// SocketNetworkConnection blocks this queue while it waits for data, and has to send in the meantime.
 	private let queue = DispatchQueue(label: "com.royalapps.royalvnc.connectionqueue",
 									  attributes: .concurrent)
+#endif
 
 	private let sharedZStream: ZlibStream
     private let sharedZRLEZStream: ZlibStream
@@ -76,7 +83,7 @@ public final class VNCConnection: NSObjectOrAnyObject {
                                                            host: settings.hostname,
                                                            port: settings.port)
 
-        // NOTE: To test SocketNetworkConnection on Darwin (macOS, iOS, etc.), comment out the the #if
+        // NOTE: To test SocketNetworkConnection on Darwin (macOS, iOS, etc.), replace the condition with `false` here and at `queue`
 #if canImport(Network)
         let connection = NWConnection(settings: connectionSettings)
 #else
@@ -383,6 +390,9 @@ private extension VNCConnection {
 
                 return
 			}
+
+			// Whoever disconnected in the meantime has already been told about it
+			guard !state.disconnectRequested else { return }
 
 			updateConnectionState(.connected)
 

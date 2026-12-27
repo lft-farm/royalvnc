@@ -90,7 +90,7 @@ final class DroppedUpdateRequestTests: XCTestCase {
 }
 
 /// Sends the picture whenever all of it is requested, but usually drops every request for changes.
-private final class DroppingMac: @unchecked Sendable {
+final class DroppingMac: @unchecked Sendable {
     enum Request { case wholePicture, changes, tooEarly }
     enum Behavior { case dropsChanges, answersChangesSlowly, sendsChangesBeforePicture }
 
