@@ -67,10 +67,14 @@ private extension VNCConnection {
 
 		logger.logDebug("Receiving Framebuffer Update")
 
+		updateRequestTracker.willReceiveUpdate()
+
 		let framebufferUpdate = try await VNCProtocol.FramebufferUpdate.receive(connection: connection,
 																				currentFramebuffer: { self.framebuffer ?? framebuffer },
 																				encodings: encodings,
 																				logger: logger)
+
+		updateRequestTracker.didReceiveUpdate()
 
 		logger.logDebug("Received Framebuffer Update: \(framebufferUpdate)")
 

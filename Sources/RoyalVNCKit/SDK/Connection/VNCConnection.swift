@@ -67,6 +67,7 @@ public final class VNCConnection: NSObjectOrAnyObject {
 	let clipboardMonitor: VNCClipboardMonitor
 
 	let clientToServerMessageQueue = Queue<VNCSendableMessage>()
+	let updateRequestTracker = UpdateRequestTracker()
 
     var mouseButtonState: VNCProtocol.MousePointerButton = [ ]
 
