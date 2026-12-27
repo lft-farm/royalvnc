@@ -40,12 +40,10 @@ final class DisplayListTests: XCTestCase {
     }
 
     /// The length of the list is known, so whatever is in it, the next rectangle can still be read.
-    func testIgnoresBrokenList() async throws {
+    func testIgnoresListWithoutSize() async throws {
         let whole = displayInfo2([(1, [0, 0, 1117, 1728])])
-        var upsideDown = whole
-        upsideDown.replaceSubrange(40..<48, with: [UInt16(1117), 1728, 0, 0].flatMap(bigEndian))
 
-        for broken in [Data(), Data(whole.prefix(19)), Data(whole.dropLast()), upsideDown] {
+        for broken in [Data(), Data(whole.prefix(19))] {
             let connection = try makeConnection()
 
             try await receive([
@@ -54,6 +52,24 @@ final class DisplayListTests: XCTestCase {
             ], on: connection)
 
             XCTAssertEqual(recorder.displays.map { $0.map(\.id) }, [[1]], "\(broken.count)")
+            recorder.displays = []
+        }
+    }
+
+    /// Nothing else tells the new size. Without it, the picture would not fit into the framebuffer anymore.
+    func testTakesSizeEvenIfDisplaysAreMalformed() async throws {
+        let whole = displayInfo2([(1, [0, 0, 1117, 1728])], shown: 1, width: 60, height: 30)
+        var upsideDown = whole
+        upsideDown.replaceSubrange(40..<48, with: [UInt16(1117), 1728, 0, 0].flatMap(bigEndian))
+
+        for broken in [Data(whole.dropLast()), upsideDown] {
+            let connection = try makeConnection()
+
+            try await receive([rectangle(encoding: 1105) + bigEndian(UInt16(broken.count)) + broken], on: connection)
+
+            XCTAssertEqual(recorder.events, ["resized to 60x30", "displays, showing 1"], "\(broken.count)")
+            XCTAssertEqual(recorder.displays, [[]], "\(broken.count)")
+            recorder.events = []
             recorder.displays = []
         }
     }
@@ -172,7 +188,7 @@ private final class Reader: NetworkConnectionReading {
 
 private final class Recorder: VNCConnectionDelegate {
     var displays: [[VNCScreen]] = []
-    private(set) var events: [String] = []
+    var events: [String] = []
 
     func connection(_ connection: VNCConnection, didUpdateDisplays displays: [VNCScreen], shownDisplayID: UInt32) {
         self.displays.append(displays)

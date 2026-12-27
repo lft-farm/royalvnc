@@ -55,31 +55,37 @@ extension VNCProtocol.AppleDisplayInfo2Encoding {
 			return
 		}
 
+		if screens == nil {
+			logger.logError("Ignoring malformed displays in a list (\(length) bytes)")
+		}
+
+		// Nothing else tells the new size, so it is used even if the displays are malformed
 		framebuffer.adopt(size)
-		didReceive(screens, shownDisplayID)
+		didReceive(screens ?? [], shownDisplayID)
 	}
 
-	/// - Returns: The size of the picture in pixels, the displays, arranged so that the leftmost and the topmost edge are 0,
-	///   and the ID of the one that is shown, which has all bits set while all of them are. `nil` if the list is malformed.
-	private static func parse(_ bytes: [UInt8]) -> (size: VNCSize, screens: [VNCScreen], shownDisplayID: UInt32)? {
-		let headerLength = 20
-		let displayLength = 56
+	private static let headerLength = 20
 
-		func uint16(at offset: Int) -> UInt16 {
-			.init(bytes[offset]) << 8 | .init(bytes[offset + 1])
-		}
-
-		func uint32(at offset: Int) -> UInt32 {
-			.init(uint16(at: offset)) << 16 | .init(uint16(at: offset + 2))
-		}
-
-		func int(at offset: Int) -> Int {
-			.init(Int16(bitPattern: uint16(at: offset)))
-		}
-
+	/// - Returns: The size of the picture in pixels, the displays, or `nil` if they are malformed, and the ID of the one that
+	///   is shown, which has all bits set while all of them are. `nil` if the list is too short to tell the size.
+	private static func parse(_ bytes: [UInt8]) -> (size: VNCSize, screens: [VNCScreen]?, shownDisplayID: UInt32)? {
 		guard bytes.count >= headerLength else { return nil }
 
-		let numberOfDisplays = Int(uint16(at: headerLength - 2))
+		// The version and the size in points come first (2 bytes each)
+		return (.init(width: bytes.uint16(at: 6), height: bytes.uint16(at: 8)),
+				parseDisplays(in: bytes),
+				bytes.uint32(at: 10))
+	}
+
+	/// - Returns: The displays, arranged so that the leftmost and the topmost edge are 0. `nil` if they are malformed.
+	private static func parseDisplays(in bytes: [UInt8]) -> [VNCScreen]? {
+		let displayLength = 56
+
+		func int(at offset: Int) -> Int {
+			.init(Int16(bitPattern: bytes.uint16(at: offset)))
+		}
+
+		let numberOfDisplays = Int(bytes.uint16(at: headerLength - 2))
 
 		guard bytes.count >= headerLength + numberOfDisplays * displayLength else { return nil }
 
@@ -102,11 +108,21 @@ extension VNCProtocol.AppleDisplayInfo2Encoding {
 								  width: width,
 								  height: height)
 
-			screens.append(.init(id: uint32(at: offset), frame: frame))
+			screens.append(.init(id: bytes.uint32(at: offset), frame: frame))
 		}
 
-		// The version and the size in points come first (2 bytes each)
-		return (.init(width: uint16(at: 6), height: uint16(at: 8)), screens, uint32(at: 10))
+		return screens
+	}
+}
+
+private extension [UInt8] {
+	/// Reads an integer in network byte order
+	func uint16(at offset: Int) -> UInt16 {
+		.init(self[offset]) << 8 | .init(self[offset + 1])
+	}
+
+	func uint32(at offset: Int) -> UInt32 {
+		.init(uint16(at: offset)) << 16 | .init(uint16(at: offset + 2))
 	}
 }
 
