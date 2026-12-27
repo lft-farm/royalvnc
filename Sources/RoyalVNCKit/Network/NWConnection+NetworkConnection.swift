@@ -20,6 +20,10 @@ extension NWConnection: NetworkConnection {
         tcpOptions.keepaliveInterval = 5
         tcpOptions.keepaliveCount = 3
 
+        // Otherwise, small messages wait for the answer to earlier ones, and then arrive all at once.
+        // A Mac drops update requests that arrive without a pause between them.
+        tcpOptions.noDelay = true
+
         let connectionParameters = NWParameters(tls: nil,
                                                 tcp: tcpOptions)
 

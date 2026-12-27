@@ -67,31 +67,49 @@ private extension VNCConnection {
 			return
 		}
 
-		if let message = clientToServerMessageQueue.dequeue() {
-			try await sendMessage(message)
-		} else if try await !sendOverdueUpdateRequest() {
-			try await Task.sleep(seconds: 0.01)
+		// Neither waits until there is nothing left of the other
+		let hasSentRequest = try await sendOverdueUpdateRequest()
+
+		guard let message = clientToServerMessageQueue.dequeue() else {
+			if !hasSentRequest {
+				try await Task.sleep(seconds: 0.01)
+			}
+
+			return
 		}
+
+		if message is VNCProtocol.FramebufferUpdateRequest {
+			// The receive loop can request the whole picture in the meantime
+			while case let time = updateRequestTracker.timeUntilNextRequest(), time > 0 {
+				try await Task.sleep(seconds: time)
+			}
+		}
+
+		try await sendMessage(message)
 	}
 
 	/// - Returns: Whether there was one
 	func sendOverdueUpdateRequest() async throws -> Bool {
-		let time = ProcessInfo.processInfo.systemUptime
-
 		// A Mac may have dropped the last request if it shows only one of its displays
-		guard let request = updateRequestTracker.takeOverdueRequest(repeats: state.shownDisplayID != .max,
-																	at: time) else {
+		guard let next = updateRequestTracker.takeOverdueRequest(repeats: state.shownDisplayID != .max) else {
 			return false
 		}
 
-		try await request.send(connection: connection)
-
-		// The receive loop can request a region in the meantime. If this older request is sent after it, it replaces that one.
-		if let regionRequest = updateRequestTracker.regionRequest(sentAfter: time) {
-			try await sendMessage(regionRequest)
-		}
+		try await sendUpdateRequest(next)
 
 		return true
+	}
+
+	/// Both loops send requests. If this one is sent after a newer one for a region, it replaces that one, so the newer one
+	/// is sent again.
+	func sendUpdateRequest(_ first: UpdateRequestTracker.NumberedRequest) async throws {
+		var next: UpdateRequestTracker.NumberedRequest? = first
+
+		while let current = next {
+			try await current.request.send(connection: connection)
+
+			next = updateRequestTracker.regionRequest(after: current)
+		}
 	}
 
 	func sendFramebufferUpdateRequest(incremental: Bool,
@@ -101,8 +119,6 @@ private extension VNCConnection {
 																			yPosition: region.location.y,
 																			width: region.size.width,
 																			height: region.size.height)
-
-		guard !updateRequestTracker.postpone(framebufferUpdateRequest) else { return }
 
 		try await sendMessage(framebufferUpdateRequest)
 	}
@@ -119,10 +135,16 @@ private extension VNCConnection {
 	}
 
 	func sendMessage(_ message: VNCSendableMessage) async throws {
-		if let request = message as? VNCProtocol.FramebufferUpdateRequest {
-			updateRequestTracker.didSend(request)
+		// Other servers do not drop or replace requests
+		guard state.isAppleRemoteDesktop,
+              let request = message as? VNCProtocol.FramebufferUpdateRequest else {
+			try await message.send(connection: connection)
+
+			return
 		}
 
-		try await message.send(connection: connection)
+		if let next = updateRequestTracker.willSend(request) {
+			try await sendUpdateRequest(next)
+		}
 	}
 }

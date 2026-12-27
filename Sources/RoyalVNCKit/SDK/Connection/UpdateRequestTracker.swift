@@ -4,12 +4,15 @@ import FoundationEssentials
 import Foundation
 #endif
 
-/// Remembers the last request for an update, to tell when it has to be repeated, and when the next one can be sent.
+/// Remembers the last request for an update to a Mac, to tell when it has to be repeated, and when the next one can be sent.
 ///
 /// Normally, a server answers a request as soon as there is something to send. But a Mac that shows only one of its
 /// displays drops the request if something changes on another display (macOS 27.3.1): it has nothing to send, and nothing
 /// makes the client send the next request. Changes that are missed this way are sent once the request is repeated.
 final class UpdateRequestTracker {
+	/// A request, and how many there have been for a region until then
+	typealias NumberedRequest = (request: VNCProtocol.FramebufferUpdateRequest, regionCount: Int)
+
 	/// There can be a request to drop as often as the other display is redrawn, so this limits how late changes arrive.
 	static let delayForChanges: TimeInterval = 0.05
 
@@ -17,7 +20,7 @@ final class UpdateRequestTracker {
 	/// not answered yet, so repeating too early would only delay the answer.
 	static let delayForRegion: TimeInterval = 1
 
-	/// A request for changes also replaces one for a region. Most of the region would never arrive then.
+	/// The next request also replaces one for a region. Most of the region would never arrive then.
 	static let delayAfterRegion: TimeInterval = 0.05
 
 #if canImport(Glibc) || canImport(Android) || canImport(WinSDK)
@@ -34,34 +37,36 @@ final class UpdateRequestTracker {
 	/// The last request for a region, even if it is not the last request
 	private var lastRegionRequest: VNCProtocol.FramebufferUpdateRequest?
 	private var lastRegionTime = -TimeInterval.infinity
+	private var regionCount = 0
 
-	func didSend(_ request: VNCProtocol.FramebufferUpdateRequest,
-				 at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-		lock.lock()
-		defer { lock.unlock() }
-
-		noteSent(request, at: time)
-	}
-
-	/// Whether it is too early to send the request. `takeOverdueRequest` returns it once it is time, unless an update
-	/// arrives before.
+	/// - Returns: `nil` if it is too early to request changes. `takeOverdueRequest` returns the request once it is time, unless
+	///   an update arrives before.
 	///
 	/// If a repeated request crosses the answer to the first one, the answer to it can arrive right after a region has been
 	/// requested. The next request would be sent before the Mac has answered the one for the region.
-	func postpone(_ request: VNCProtocol.FramebufferUpdateRequest,
-				  at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+	@discardableResult
+	func willSend(_ request: VNCProtocol.FramebufferUpdateRequest,
+				  at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> NumberedRequest? {
 		lock.lock()
 		defer { lock.unlock() }
 
 		guard request.incremental,
 			  time - lastRegionTime < Self.delayAfterRegion else {
-			return false
+			return noteSent(request, at: time)
 		}
 
 		lastRequest = request
 		isPostponed = true
 
-		return true
+		return nil
+	}
+
+	/// How long to wait before a region is requested, so that it does not replace the last one
+	func timeUntilNextRequest(at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval {
+		lock.lock()
+		defer { lock.unlock() }
+
+		return max(lastRegionTime + Self.delayAfterRegion - time, 0)
 	}
 
 	/// Receiving an update can take longer than the delays. The next request is sent afterwards in any case.
@@ -85,7 +90,7 @@ final class UpdateRequestTracker {
 	/// It counts as sent then.
 	func takeOverdueRequest(repeats: Bool,
 							at time: TimeInterval = ProcessInfo.processInfo.systemUptime)
-		-> VNCProtocol.FramebufferUpdateRequest? {
+		-> NumberedRequest? {
 		lock.lock()
 		defer { lock.unlock() }
 
@@ -102,28 +107,40 @@ final class UpdateRequestTracker {
 			guard repeats, time - lastTime >= delay else { return nil }
 		}
 
-		noteSent(lastRequest, at: time)
-
-		return lastRequest
+		return noteSent(lastRequest, at: time)
 	}
 
-	/// The last request for a region if it was sent after `time`
-	func regionRequest(sentAfter time: TimeInterval) -> VNCProtocol.FramebufferUpdateRequest? {
+	/// The last request for a region if it is newer than `other`. It counts as sent again then.
+	func regionRequest(after other: NumberedRequest,
+					   at time: TimeInterval = ProcessInfo.processInfo.systemUptime) -> NumberedRequest? {
 		lock.lock()
 		defer { lock.unlock() }
 
-		return lastRegionTime > time ? lastRegionRequest : nil
+		guard regionCount > other.regionCount,
+			  let lastRegionRequest else {
+			return nil
+		}
+
+		lastRegionTime = time
+
+		return (lastRegionRequest, regionCount)
 	}
 
 	private func noteSent(_ request: VNCProtocol.FramebufferUpdateRequest,
-						  at time: TimeInterval) {
-		lastRequest = request
-		lastTime = time
-		isPostponed = false
-
+						  at time: TimeInterval) -> NumberedRequest {
 		if !request.incremental {
 			lastRegionRequest = request
 			lastRegionTime = time
+			regionCount += 1
 		}
+
+		// A postponed request is still needed after a region, which is never answered if it is outside of the picture
+		if request.incremental || !isPostponed {
+			lastRequest = request
+			lastTime = time
+			isPostponed = false
+		}
+
+		return (request, regionCount)
 	}
 }

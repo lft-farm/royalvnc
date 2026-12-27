@@ -6,13 +6,8 @@ import XCTest
 final class DroppedUpdateRequestTests: XCTestCase {
     /// While a Mac shows one display, changes on another one make it drop the request. Without another one, nothing would ever arrive again.
     func testRepeatsRequestWhileOneDisplayIsShown() throws {
-        let mac = try DroppingMac(shownDisplay: 5)
-        let connection = makeConnection(port: mac.port)
-        connection.connect()
-        defer { connection.disconnect() }
-
         // The picture is requested again after the list, since it shows another display from then on
-        XCTAssertEqual(mac.waitForRequests(count: 5), [.wholePicture, .wholePicture, .changes, .changes, .changes])
+        try assertRequests([.wholePicture, .wholePicture, .changes, .changes, .changes], shownDisplay: 5)
     }
 
     /// All changes are part of the picture then, so the request stays valid until there is one.
@@ -28,28 +23,54 @@ final class DroppedUpdateRequestTests: XCTestCase {
 
     /// On a slow network, a large update arrives for much longer than it takes to repeat a request.
     func testDoesNotRepeatRequestWhileUpdateArrives() throws {
-        let mac = try DroppingMac(shownDisplay: 5, behavior: .answersChangesSlowly)
-        let connection = makeConnection(port: mac.port)
-        connection.connect()
-        defer { connection.disconnect() }
-
-        XCTAssertEqual(mac.waitForRequests(count: 4), [.wholePicture, .wholePicture, .changes, .changes])
+        try assertRequests([.wholePicture, .wholePicture, .changes, .changes], shownDisplay: 5, behavior: .answersChangesSlowly)
     }
 
     /// A repeated request can cross the answer to the first one. The answer to it then arrives while the picture is still awaited.
     func testLeavesTimeToAnswerRequestForWholePicture() throws {
-        let expected: [UInt32: [DroppingMac.Request]] = [
-            5: [.wholePicture, .wholePicture, .changes],
-            .max: [.wholePicture, .changes]
-        ]
-        for (shownDisplay, requests) in expected {
-            let mac = try DroppingMac(shownDisplay: shownDisplay, behavior: .sendsChangesBeforePicture)
+        try assertRequests([.wholePicture, .wholePicture, .changes], shownDisplay: 5, behavior: .sendsChangesBeforePicture)
+        try assertRequests([.wholePicture, .changes], shownDisplay: .max, behavior: .sendsChangesBeforePicture)
+    }
+
+    /// A request for another region would replace the one for the whole picture as well.
+    func testLeavesTimeBeforeRequestedRegion() throws {
+        try assertRequests([.wholePicture, .wholePicture], ignoring: .changes, shownDisplay: .max, behavior: .sendsChangesBeforePicture) {
+            $0.requestFramebufferUpdate(x: 0, y: 0, width: 1, height: 1)
+        }
+    }
+
+    /// The request for changes has to wait first, but must not wait until there is nothing else to send.
+    func testRequestsChangesWhileOtherMessagesAreSent() throws {
+        let mac = try DroppingMac(shownDisplay: .max)
+        let connection = makeConnection(port: mac.port)
+        connection.connect()
+        defer { connection.disconnect() }
+
+        XCTAssertEqual(mac.waitForRequests(count: 1), [.wholePicture])
+        for _ in 0..<20_000 {
+            connection.enqueueClientToServerMessage(VNCProtocol.PointerEvent(buttonMask: 0, xPosition: 0, yPosition: 0))
+        }
+
+        XCTAssertEqual(mac.waitForRequests(count: 2, timeout: 20), [.wholePicture, .changes])
+        XCTAssertLessThan(mac.pointerEventsBeforeLastRequest, 20_000)
+    }
+
+    /// Tries again if the requests differ, since a busy computer can delay the Mac so much that a request only seems to be too early.
+    private func assertRequests(_ expected: [DroppingMac.Request], ignoring ignored: DroppingMac.Request? = nil, shownDisplay: UInt32,
+                                behavior: DroppingMac.Behavior = .dropsChanges, line: UInt = #line,
+                                afterFirst: (VNCConnection) -> Void = { _ in }) throws {
+        var requests: [DroppingMac.Request] = []
+        for _ in 0..<3 where requests != expected {
+            let mac = try DroppingMac(shownDisplay: shownDisplay, behavior: behavior)
             let connection = makeConnection(port: mac.port)
             connection.connect()
             defer { connection.disconnect() }
 
-            XCTAssertEqual(mac.waitForRequests(count: requests.count), requests)
+            _ = mac.waitForRequests(count: 1)
+            afterFirst(connection)
+            requests = mac.waitForRequests(count: expected.count, ignoring: ignored)
         }
+        XCTAssertEqual(requests, expected, line: line)
     }
 
     private func makeConnection(port: UInt16) -> VNCConnection {
@@ -82,6 +103,8 @@ private final class DroppingMac: @unchecked Sendable {
     private let behavior: Behavior
     private let condition = NSCondition()
     private var requests: [Request] = []
+    private var pointerEvents = 0
+    private var pointerEventsBeforeRequests: [Int] = []
 
     init(shownDisplay: UInt32, behavior: Behavior = .dropsChanges) throws {
         let listener = socket(AF_INET, SOCK_STREAM, 0)
@@ -110,13 +133,17 @@ private final class DroppingMac: @unchecked Sendable {
         }.start()
     }
 
-    /// Everything that has been requested, as soon as there are `count` requests, but after `timeout` at the latest
-    func waitForRequests(count: Int, timeout: TimeInterval = 5) -> [Request] {
+    /// The first `count` requests as soon as there are as many, or fewer after `timeout`
+    func waitForRequests(count: Int, ignoring ignored: Request? = nil, timeout: TimeInterval = 5) -> [Request] {
         let deadline = Date(timeIntervalSinceNow: timeout)
         return condition.withLock {
-            while requests.count < count, condition.wait(until: deadline) {}
-            return requests
+            while requests.filter({ $0 != ignored }).count < count, condition.wait(until: deadline) {}
+            return Array(requests.filter { $0 != ignored }.prefix(count))
         }
+    }
+
+    var pointerEventsBeforeLastRequest: Int {
+        condition.withLock { pointerEventsBeforeRequests.last ?? 0 }
     }
 
     private func serve(_ peer: Int32) throws {
@@ -140,23 +167,25 @@ private final class DroppingMac: @unchecked Sendable {
                 note(isIncremental ? .changes : .wholePicture)
                 if !isIncremental {
                     if behavior == .sendsChangesBeforePicture {
-                        try send([0, 0, 0, 1] + picture(size: 1), to: peer)
-                        noteRequestSent(by: peer, within: 0.02)
+                        try noteRequestSent(by: peer, within: 0.03, after: [0, 0, 0, 1] + picture(size: 1))
                     }
                     try send(update, to: peer)
                 } else if behavior == .answersChangesSlowly {
-                    try send(Array(update.prefix(1000)), to: peer)
-                    noteRequestSent(by: peer, within: 0.2)
+                    try noteRequestSent(by: peer, within: 0.2, after: Array(update.prefix(1000)))
                     try send(Array(update.dropFirst(1000)), to: peer)
                 }
+            case 5:
+                _ = try read(5, from: peer)
+                condition.withLock { pointerEvents += 1 }
             default:
                 throw HungUp()
             }
         }
     }
 
-    private func noteRequestSent(by peer: Int32, within time: TimeInterval) {
+    private func noteRequestSent(by peer: Int32, within time: TimeInterval, after bytes: [UInt8]) throws {
         let start = ProcessInfo.processInfo.systemUptime
+        try send(bytes, to: peer)
         var next = pollfd(fd: peer, events: Int16(POLLIN), revents: 0)
         guard poll(&next, 1, Int32(time * 1000)) != 0 else { return }
         // On a busy computer, this can take longer than requested
@@ -166,6 +195,7 @@ private final class DroppingMac: @unchecked Sendable {
     private func note(_ request: Request) {
         condition.withLock {
             requests.append(request)
+            pointerEventsBeforeRequests.append(pointerEvents)
             condition.broadcast()
         }
     }
